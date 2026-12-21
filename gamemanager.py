@@ -12,7 +12,7 @@ def main():
 
 def run_game(name):
     try:
-        game = importlib.import_module(f"games/{name}")
+        game = importlib.import_module(f"games.{name}")
         game.run()
     except ModuleNotFoundError:
         print("This game doesn't exist!")
