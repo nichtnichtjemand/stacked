@@ -3,7 +3,8 @@ from pydantic import BaseModel
 
 app = FastAPI()
 
-from fastapi import FastAPI
+
+import datetime
 
 app = FastAPI(title="Stacked API")
 
@@ -19,12 +20,13 @@ def read_root():
     return {"message": "Stacked endpoint"}
 
 
-@app.get("/lobby/get")
+@app.get("/lobby/list")
 def get_lobby():
     return {"lobby": lobby}
 
 
 @app.post("/lobby/add", status_code=status.HTTP_201_CREATED)
 def add_lobby(entry: LobbyEntry):
-    lobby.append(entry)
+    final = {"name": entry.name, "created_ad": datetime.datetime.now()}
+    lobby.append(final)
     return lobby[-1]
