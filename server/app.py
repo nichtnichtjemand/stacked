@@ -37,7 +37,7 @@ def create_lobby(entry: LobbyEntry):
     lobby_id = str(uuid.uuid4())
     final = {
         "created_at": datetime.datetime.now(datetime.UTC),
-        "entries": [],
+        "entries": {},
         "name": entry.name,
         "id": lobby_id,
     }
@@ -47,6 +47,8 @@ def create_lobby(entry: LobbyEntry):
 
 @app.post("/lobbies/{lobby_id}/players", status_code=status.HTTP_201_CREATED)
 def join_lobby(entry: PlayerJoin, lobby_id: str):
+    player_id = str(uuid.uuid4())
+
     if lobby_id not in lobbies:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -55,7 +57,32 @@ def join_lobby(entry: PlayerJoin, lobby_id: str):
     final = {
         "joined_at": datetime.datetime.now(datetime.UTC),
         "name": entry.name,
-        "id": str(uuid.uuid4()),
+        "id": player_id,
     }
-    lobbies[lobby_id]["entries"].append(final)
+    lobbies[lobby_id]["entries"][player_id] = final
     return final
+
+
+@app.delete("/lobbies/{lobby_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_lobby(lobby_id: str):
+    if lobby_id not in lobbies:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Lobby not found",
+        )
+    lobbies.pop(lobby_id)
+
+
+@app.delete("/lobbies/{lobby_id}/players/{player_id}")
+def remove_entry(lobby_id: str, player_id: str):
+    if lobby_id not in lobbies:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Lobby not found",
+        )
+    if player_id not in lobbies[lobby_id]["entries"]:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Player not found",
+        )
+    lobbies[lobby_id]["entries"].pop(player_id)
