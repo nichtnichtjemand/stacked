@@ -101,3 +101,6 @@ class Game(BaseGame):
                     "recipient": "all",
                 },
             ]
+
+    def on_player_disconnect(self, player_id: str) -> list[dict[str, Any]]:
+        return super().on_player_disconnect(player_id)

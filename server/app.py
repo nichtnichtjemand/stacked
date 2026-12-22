@@ -3,16 +3,35 @@ import uuid
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
+from games.rps import Game as RpsGame
 from pydantic import BaseModel, TypeAdapter
 
 app = FastAPI(title="Stacked API")
 
 lobbies = {}
 
+GAME_REGISTRY = {"rps": RpsGame}
+
 
 class ConnectionManager:
     def __init__(self):
         self.active_connections: dict[str, dict[str, WebSocket]] = {}
+
+    async def dispatch_events(self, lobby_id: str, events: list[dict]):
+        if lobby_id not in self.active_connections:
+            return
+
+        for event in events:
+            msg = event.copy()
+            recipient = msg.pop("recipient", "all")
+
+            if recipient == "all":
+                await self.broadcast_to_lobby(lobby_id, msg)
+            elif isinstance(recipient, list):
+                for pid in recipient:
+                    ws = self.active_connections[lobby_id].get(pid)
+                    if ws:
+                        await ws.send_json(msg)
 
     async def connect(self, websocket: WebSocket, lobby_id: str, player_id: str):
         await websocket.accept()
@@ -25,7 +44,6 @@ class ConnectionManager:
             self.active_connections[lobby_id].pop(player_id, None)
 
     async def broadcast_to_lobby(self, lobby_id: str, message: dict):
-        """Sendet ein JSON-Objekt an alle verbundenen Spieler einer Lobby."""
         if lobby_id in self.active_connections:
             for connection in self.active_connections[lobby_id].values():
                 await connection.send_json(message)
@@ -40,6 +58,10 @@ class LobbyEntry(BaseModel):
 
 class PlayerJoin(BaseModel):
     name: str
+
+
+class GameStart(BaseModel):
+    game: str
 
 
 class RockpaperscissorsPayload(BaseModel):
@@ -74,6 +96,8 @@ def create_lobby(entry: LobbyEntry):
         "entries": {},
         "name": entry.name,
         "id": lobby_id,
+        "game_instance": None,
+        "status": "waiting",
     }
     lobbies[lobby_id] = final
     return lobbies[lobby_id]
@@ -95,6 +119,27 @@ def join_lobby(entry: PlayerJoin, lobby_id: str):
     }
     lobbies[lobby_id]["entries"][player_id] = final
     return final
+
+
+@app.post("/lobbies/{lobby_id}/start")
+async def start_game(lobby_id: str, req: GameStart):
+    if lobby_id not in lobbies:
+        raise HTTPException(status_code=404, detail="Lobby not found")
+
+    lobby = lobbies[lobby_id]
+    player_ids = list(lobby["entries"].keys())
+
+    if len(player_ids) != 2:
+        raise HTTPException(status_code=400, detail="RPS requires exactly 2 players")
+
+    game_class = GAME_REGISTRY[req.game]
+    game_instance = game_class(lobby_id=lobby_id, player_ids=player_ids)
+    lobby["game_instance"] = game_instance
+
+    events = game_instance.start()
+    await manager.dispatch_events(lobby_id, events)
+
+    return {"status": "started", "game": req.game}
 
 
 @app.delete("/lobbies/{lobby_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -145,17 +190,14 @@ async def websocket_endpoint(websocket: WebSocket, lobby_id: str, player_id: str
     try:
         while True:
             raw_data = await websocket.receive_json()
-
             data = message_adapter.validate_python(raw_data)
 
-            await manager.broadcast_to_lobby(
-                lobby_id,
-                {
-                    "event": "game_action",
-                    "player_id": player_id,
-                    "payload": data.model_dump(),
-                },
-            )
+            game_instance = lobbies[lobby_id].get("game_instance")
+            if not game_instance:
+                continue
+
+            events = game_instance.handle_action(player_id, data.model_dump())
+            await manager.dispatch_events(lobby_id, events)
 
     except WebSocketDisconnect:
         manager.disconnect(lobby_id, player_id)
