@@ -73,7 +73,9 @@ def delete_lobby(lobby_id: str):
     lobbies.pop(lobby_id)
 
 
-@app.delete("/lobbies/{lobby_id}/players/{player_id}")
+@app.delete(
+    "/lobbies/{lobby_id}/players/{player_id}", status_code=status.HTTP_204_NO_CONTENT
+)
 def remove_entry(lobby_id: str, player_id: str):
     if lobby_id not in lobbies:
         raise HTTPException(
