@@ -14,7 +14,7 @@ class LobbyEntry(BaseModel):
 
 
 class PlayerJoin(BaseModel):
-    name: str
+    lobby_id: str
 
 
 @app.get("/")
@@ -33,7 +33,7 @@ def list_lobbies():
 
 
 @app.post("/lobbies", status_code=status.HTTP_201_CREATED)
-def add_lobby(entry: LobbyEntry):
+def create_lobby(entry: LobbyEntry):
     lobby_id = str(uuid.uuid4())
     final = {
         "created_at": datetime.datetime.now(),
