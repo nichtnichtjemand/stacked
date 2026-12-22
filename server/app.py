@@ -1,32 +1,61 @@
-from fastapi import FastAPI, status
-from pydantic import BaseModel
-
-app = FastAPI()
-
-
 import datetime
+import uuid
+
+from fastapi import FastAPI, HTTPException, status
+from pydantic import BaseModel
 
 app = FastAPI(title="Stacked API")
 
-lobby = []
+lobbies = {}
 
 
 class LobbyEntry(BaseModel):
     name: str
 
 
+class PlayerJoin(BaseModel):
+    name: str
+
+
 @app.get("/")
 def read_root():
-    return {"message": "Stacked endpoint"}
+    return {
+        "name": "Stacked API",
+        "version": "0.0.1",
+        "status": "online",
+        "docs_url": "/docs",
+    }
 
 
-@app.get("/lobby/list")
-def get_lobby():
-    return {"lobby": lobby}
+@app.get("/lobbies")
+def list_lobbies():
+    return {"lobbies": lobbies}
 
 
-@app.post("/lobby/add", status_code=status.HTTP_201_CREATED)
+@app.post("/lobbies", status_code=status.HTTP_201_CREATED)
 def add_lobby(entry: LobbyEntry):
-    final = {"name": entry.name, "created_ad": datetime.datetime.now()}
-    lobby.append(final)
-    return lobby[-1]
+    lobby_id = str(uuid.uuid4())
+    final = {
+        "created_at": datetime.datetime.now(),
+        "entries": [],
+        "name": entry.name,
+        "id": lobby_id,
+    }
+    lobbies[lobby_id] = final
+    return lobbies[lobby_id]
+
+
+@app.post("/lobbies/{lobby_id}/players", status_code=status.HTTP_201_CREATED)
+def join_lobby(entry: PlayerJoin, lobby_id: str):
+    if lobby_id not in lobbies:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Lobby not found",
+        )
+    final = {
+        "joined_at": datetime.datetime.now(),
+        "name": entry.name,
+        "id": uuid.uuid4(),
+    }
+    lobbies[lobby_id]["entries"].append(final)
+    return final
