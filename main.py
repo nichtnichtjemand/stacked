@@ -1,9 +1,11 @@
+import asyncio
+
 import gamemanager
 
 
-def main():
-    gamemanager.main()
+async def main():
+    await gamemanager.main()
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

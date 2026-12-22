@@ -17,6 +17,7 @@ class GameClient:
         self.incoming_messages = queue.Queue()
         self._outgoing_queue = None
         self._loop = None
+        self.is_host = False
 
     def list_lobbies(self) -> dict:
         res = httpx.get(f"{API_URL}/lobbies")
@@ -26,6 +27,7 @@ class GameClient:
     def create_lobby(self, name: str) -> str:
         res = httpx.post(f"{API_URL}/lobbies", json={"name": name})
         res.raise_for_status()
+        self.is_host = True
         return res.json()["id"]
 
     def join_lobby(self, lobby_id: str, player_name: str):
@@ -38,6 +40,10 @@ class GameClient:
         self.player_id = res.json()["id"]
 
         self._start_ws_thread()
+
+        self.is_host = False
+
+        return self.player_id
 
     def _start_ws_thread(self):
         thread = threading.Thread(target=self._run_async_loop, daemon=True)
@@ -70,3 +76,10 @@ class GameClient:
     def send(self, payload: dict):
         if self._loop and self._outgoing_queue:
             self._loop.call_soon_threadsafe(self._outgoing_queue.put_nowait, payload)
+
+    def start_game(self, name):
+        res = httpx.post(
+            f"{API_URL}/lobbies/{self.lobby_id}/start", json={"game": name}
+        )
+        res.raise_for_status()
+        return res.json()["game"]
