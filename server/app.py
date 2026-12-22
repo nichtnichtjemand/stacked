@@ -14,7 +14,7 @@ class LobbyEntry(BaseModel):
 
 
 class PlayerJoin(BaseModel):
-    lobby_id: str
+    name: str
 
 
 @app.get("/")
@@ -36,7 +36,7 @@ def list_lobbies():
 def create_lobby(entry: LobbyEntry):
     lobby_id = str(uuid.uuid4())
     final = {
-        "created_at": datetime.datetime.now(),
+        "created_at": datetime.datetime.now(datetime.UTC),
         "entries": [],
         "name": entry.name,
         "id": lobby_id,
@@ -53,9 +53,9 @@ def join_lobby(entry: PlayerJoin, lobby_id: str):
             detail="Lobby not found",
         )
     final = {
-        "joined_at": datetime.datetime.now(),
+        "joined_at": datetime.datetime.now(datetime.UTC),
         "name": entry.name,
-        "id": uuid.uuid4(),
+        "id": str(uuid.uuid4()),
     }
     lobbies[lobby_id]["entries"].append(final)
     return final
