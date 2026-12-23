@@ -41,6 +41,7 @@ class Game(BaseGame):
                 "recipient": [self.player_ids[1]]
                 if self.player_ids[0] in self.moves
                 else [self.player_ids[0]],
+                "game": "rps",
                 "text": "The other player has made their move!",
             }
         ]
@@ -53,54 +54,33 @@ class Game(BaseGame):
 
         if RULES[p1_move] == p2_move:
             self.scores[self.player_ids[0]] += 1
-            return [
-                {
-                    "event": "message",
-                    "recipient": "all",
-                    "game": "rps",
-                    "scores": self.scores,
-                    "text": f"player_1 won with {p1_move} against {p2_move}!",
-                },
-                {
-                    "event": "round_ended",
-                    "scores": self.scores,
-                    "game": "rps",
-                    "recipient": "all",
-                },
-            ]
+            text = f"player_1 won with {p1_move} against {p2_move}!"
+
         elif RULES[p2_move] == p1_move:
             self.scores[self.player_ids[1]] += 1
-            return [
-                {
-                    "event": "message",
-                    "recipient": "all",
-                    "game": "rps",
-                    "scores": self.scores,
-                    "text": f"player_2 won with {p2_move} against {p1_move}!",
-                },
-                {
-                    "event": "round_ended",
-                    "scores": self.scores,
-                    "game": "rps",
-                    "recipient": "all",
-                },
-            ]
+            text = f"player_2 won with {p2_move} against {p1_move}!"
+
         else:
-            return [
-                {
-                    "event": "message",
-                    "recipient": "all",
-                    "game": "rps",
-                    "scores": self.scores,
-                    "text": f"Both players chose {p1_move}!",
-                },
-                {
-                    "event": "round_ended",
-                    "scores": self.scores,
-                    "game": "rps",
-                    "recipient": "all",
-                },
-            ]
+            text = f"Both players chose {p1_move}!"
+
+        return [
+            {
+                "event": "message",
+                "recipient": "all",
+                "game": "rps",
+                "text": text,
+            },
+            {
+                "event": "round_ended",
+                "recipient": "all",
+                "game": "rps",
+                "scores": self.scores,
+                "f_scores": [
+                    self.scores[self.player_ids[0]],
+                    self.scores[self.player_ids[1]],
+                ],
+            },
+        ]
 
     def on_player_disconnect(self, player_id: str) -> list[dict[str, Any]]:
         return super().on_player_disconnect(player_id)
