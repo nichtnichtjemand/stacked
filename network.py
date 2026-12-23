@@ -41,8 +41,6 @@ class GameClient:
 
         self._start_ws_thread()
 
-        self.is_host = False
-
         return self.player_id
 
     def _start_ws_thread(self):
