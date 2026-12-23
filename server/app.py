@@ -1,16 +1,34 @@
 import datetime
+import os
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, status
+import jwt
+from dotenv import load_dotenv
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from games.rps import Game as RpsGame
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 app = FastAPI(title="Stacked API")
 
 lobbies = {}
 
 GAME_REGISTRY = {"rps": RpsGame}
+
+load_dotenv()
+
+KEY = os.getenv("SECRET_KEY")
+
+security = HTTPBearer()
 
 
 class ConnectionManager:
@@ -66,11 +84,30 @@ class GameStart(BaseModel):
 
 class RockpaperscissorsPayload(BaseModel):
     game: Literal["rps"]
+    type: Literal["game"] = "game"
     choice: Literal["rock", "paper", "scissors"]
 
 
-GameMessage = RockpaperscissorsPayload
-message_adapter = TypeAdapter(GameMessage)
+class ChatPayload(BaseModel):
+    type: Literal["chat"]
+    message: str = Field(min_length=1, max_length=300)
+
+
+ClientMessage = Annotated[
+    ChatPayload | RockpaperscissorsPayload, Field(discriminator="type")
+]
+message_adapter = TypeAdapter(ClientMessage)
+
+
+def get_current_player(
+    creds: Annotated[HTTPAuthorizationCredentials, Depends(security)],
+) -> dict:
+    try:
+        return jwt.decode(creds.credentials, KEY, algorithms=["HS256"])
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token"
+        )
 
 
 @app.get("/")
@@ -118,11 +155,19 @@ def join_lobby(entry: PlayerJoin, lobby_id: str):
         "id": player_id,
     }
     lobbies[lobby_id]["entries"][player_id] = final
-    return final
+    return {
+        **final,
+        "access_token": create_player_token(player_id, lobby_id),
+        "token_type": "bearer",
+    }
 
 
 @app.post("/lobbies/{lobby_id}/start")
-async def start_game(lobby_id: str, req: GameStart):
+async def start_game(
+    lobby_id: str,
+    req: GameStart,
+    token_data: Annotated[dict, Depends(get_current_player)],
+):
     if lobby_id not in lobbies:
         raise HTTPException(status_code=404, detail="Lobby not found")
 
@@ -155,7 +200,11 @@ def delete_lobby(lobby_id: str):
 @app.delete(
     "/lobbies/{lobby_id}/players/{player_id}", status_code=status.HTTP_204_NO_CONTENT
 )
-def remove_entry(lobby_id: str, player_id: str):
+def remove_entry(
+    lobby_id: str,
+    player_id: str,
+    token_data: Annotated[dict, Depends(get_current_player)],
+):
     if lobby_id not in lobbies:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -166,11 +215,24 @@ def remove_entry(lobby_id: str, player_id: str):
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Player not found",
         )
+    if token_data["sub"] != player_id or token_data["lobby_id"] != lobby_id:
+        raise HTTPException(status_code=403, detail="Not allowed")
     lobbies[lobby_id]["entries"].pop(player_id)
 
 
-@app.websocket("/ws/{lobby_id}/{player_id}")
-async def websocket_endpoint(websocket: WebSocket, lobby_id: str, player_id: str):
+@app.websocket("/ws/{lobby_id}")
+async def websocket_endpoint(
+    websocket: WebSocket, lobby_id: str, token: Annotated[str, Query()]
+):
+    try:
+        payload = jwt.decode(token, KEY, algorithms=["HS256"])
+        player_id = payload["sub"]
+        if payload.get("lobby_id") != lobby_id:
+            raise jwt.InvalidTokenError()
+    except jwt.InvalidTokenError:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     if lobby_id not in lobbies or player_id not in lobbies[lobby_id]["entries"]:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
@@ -192,6 +254,18 @@ async def websocket_endpoint(websocket: WebSocket, lobby_id: str, player_id: str
             raw_data = await websocket.receive_json()
             data = message_adapter.validate_python(raw_data)
 
+            if isinstance(data, ChatPayload):
+                await manager.broadcast_to_lobby(
+                    lobby_id,
+                    {
+                        "event": "chat_message",
+                        "player_id": player_id,
+                        "name": player_name,
+                        "message": data.message,
+                    },
+                )
+                continue
+
             game_instance = lobbies[lobby_id].get("game_instance")
             if not game_instance:
                 continue
@@ -211,3 +285,12 @@ async def websocket_endpoint(websocket: WebSocket, lobby_id: str, player_id: str
                 "name": player_name,
             },
         )
+
+
+def create_player_token(player_id: str, lobby_id: str):
+    payload = {
+        "sub": player_id,
+        "lobby_id": lobby_id,
+        "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=4),
+    }
+    return jwt.encode(payload, key=KEY, algorithm="HS256")
