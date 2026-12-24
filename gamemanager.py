@@ -65,10 +65,10 @@ async def play():
 
 async def handle_user_input(stop_event: asyncio.Event):
     while not stop_event.is_set():
-        user_input = await asyncio.to_thread(input, "> ")
+        user_input = await asyncio.to_thread(input)
         cmd = user_input.strip().lower()
 
-        if cmd.startswith("start ") and client.is_host:
+        if cmd.startswith("/start ") and client.is_host:
             game = cmd.split(" ", 1)[1]
             try:
                 await asyncio.to_thread(client.start_game, game)
@@ -80,6 +80,9 @@ async def handle_user_input(stop_event: asyncio.Event):
 
         elif cmd == "quit":
             break
+
+        else:
+            client.send({"type": "chat", "message": cmd})
 
 
 async def listen_to_server(stop_event: asyncio.Event):
@@ -99,12 +102,18 @@ async def listen_to_server(stop_event: asyncio.Event):
             case "game_start":
                 print("\nGame started!")
             case "game_end":
-                print("Game ended! ")
+                print("Game ended!")
             case "message":
                 print(f"\n{data['text']}")
+            case "chat_message":
+                print(f"{data['message']}")
+
             case "round_ended":
                 score = f"{data['f_scores'][0]} | {data['f_scores'][1]}"
                 print(f"\nCurrent score: {score}")
-                print("Next round! ")
+                print("Next round!")
             case "error":
                 print(f"\nError: {data.get('detail')}")
+
+            case _:
+                print(f"Unknown event:{data}")
