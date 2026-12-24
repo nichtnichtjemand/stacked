@@ -76,7 +76,7 @@ async def handle_user_input(stop_event: asyncio.Event):
                 print(f"Error while starting the game: {e}")
 
         elif cmd in ("rock", "paper", "scissors"):
-            client.send({"game": "rps", "choice": cmd})
+            client.send({"game": "rps", "choice": cmd, "type": "game"})
 
         elif cmd == "quit":
             break

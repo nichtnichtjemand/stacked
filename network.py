@@ -18,6 +18,7 @@ class GameClient:
         self._outgoing_queue = None
         self._loop = None
         self.is_host = False
+        self.token = None
 
     def list_lobbies(self) -> dict:
         res = httpx.get(f"{API_URL}/lobbies")
@@ -38,6 +39,7 @@ class GameClient:
         res.raise_for_status()
         self.lobby_id = lobby_id
         self.player_id = res.json()["id"]
+        self.token = res.json()["access_token"]
 
         self._start_ws_thread()
 
@@ -54,7 +56,7 @@ class GameClient:
         self._loop.run_until_complete(self._ws_handler())
 
     async def _ws_handler(self):
-        uri = f"{WS_URL}/ws/{self.lobby_id}/{self.player_id}"
+        uri = f"{WS_URL}/ws/{self.lobby_id}?token={self.token}"
         async with websockets.connect(uri) as ws:
             receive_task = asyncio.create_task(self._receive_loop(ws))
             send_task = asyncio.create_task(self._send_loop(ws))
@@ -77,7 +79,9 @@ class GameClient:
 
     def start_game(self, name):
         res = httpx.post(
-            f"{API_URL}/lobbies/{self.lobby_id}/start", json={"game": name}
+            f"{API_URL}/lobbies/{self.lobby_id}/start",
+            json={"game": name},
+            headers={"Authorization": f"Bearer {self.token}"},
         )
         res.raise_for_status()
         return res.json()["game"]
