@@ -82,10 +82,10 @@ class GameStart(BaseModel):
     game: str
 
 
-class RockpaperscissorsPayload(BaseModel):
+class GamePayload(BaseModel):
     game: Literal["rps"]
     type: Literal["game"] = "game"
-    choice: Literal["rock", "paper", "scissors"]
+    choice: str
 
 
 class ChatPayload(BaseModel):
@@ -93,9 +93,7 @@ class ChatPayload(BaseModel):
     message: str = Field(min_length=1, max_length=300)
 
 
-ClientMessage = Annotated[
-    ChatPayload | RockpaperscissorsPayload, Field(discriminator="type")
-]
+ClientMessage = Annotated[ChatPayload | GamePayload, Field(discriminator="type")]
 message_adapter = TypeAdapter(ClientMessage)
 
 
