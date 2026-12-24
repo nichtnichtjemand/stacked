@@ -160,6 +160,13 @@ def join_lobby(entry: PlayerJoin, lobby_id: str):
     }
 
 
+@app.get("/lobbies/{lobby_id}")
+def get_lobby(lobby_id: str):
+    if lobby_id in lobbies:
+        return lobbies[lobby_id]
+    raise HTTPException(status_code=404, detail="Lobby not found")
+
+
 @app.post("/lobbies/{lobby_id}/start")
 async def start_game(
     lobby_id: str,
