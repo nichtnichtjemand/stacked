@@ -123,6 +123,34 @@ def list_lobbies():
     return {"lobbies": lobbies}
 
 
+@app.get("/me")
+def get_player(token_data: Annotated[dict, Depends(get_current_player)]):
+    player_id = token_data.get("sub")
+    lobby_id = token_data.get("lobby_id")
+
+    if not player_id:
+        raise HTTPException(status_code=404, detail="Player not found")
+    if lobby_id not in lobbies:
+        raise HTTPException(status_code=404, detail="Lobby does not exist anymore")
+
+    lobby = lobbies[lobby_id]
+
+    if player_id not in lobby["entries"]:
+        raise HTTPException(
+            status_code=404, detail="Player is not in this lobby anymore"
+        )
+    return {
+        "player_id": player_id,
+        "lobby": {
+            "name": lobby["name"],
+            "lobby_id": lobby["id"],
+            "status": lobby["status"],
+            "players": lobby["entries"],
+            "game_active": lobby["game_instance"] is not None,
+        },
+    }
+
+
 @app.post("/lobbies", status_code=status.HTTP_201_CREATED)
 def create_lobby(entry: LobbyEntry):
     lobby_id = str(uuid.uuid4())
