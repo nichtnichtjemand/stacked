@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 app = FastAPI(title="Stacked API")
 
 lobbies = {}
+users = {}
 
 GAME_REGISTRY = {"rps": RpsGame}
 
@@ -74,10 +75,6 @@ class LobbyEntry(BaseModel):
     name: str
 
 
-class PlayerJoin(BaseModel):
-    name: str
-
-
 class GameStart(BaseModel):
     game: str
 
@@ -97,15 +94,26 @@ ClientMessage = Annotated[ChatPayload | GamePayload, Field(discriminator="type")
 message_adapter = TypeAdapter(ClientMessage)
 
 
-def get_current_player(
-    creds: Annotated[HTTPAuthorizationCredentials, Depends(security)],
-) -> dict:
+def get_from_token(token: str):
     try:
-        return jwt.decode(creds.credentials, KEY, algorithms=["HS256"])
+        payload = jwt.decode(token, KEY, algorithms=["HS256"])
+        user_id: str | None = payload.get("sub")
+
+        if not user_id or user_id not in users:
+            raise HTTPException(status_code=401, detail="User not found")
+
+        return users[user_id]
+
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token has expired")
     except jwt.InvalidTokenError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token"
-        )
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
+):
+    return get_from_token(credentials.credentials)
 
 
 @app.get("/")
@@ -124,31 +132,32 @@ def list_lobbies():
 
 
 @app.get("/me")
-def get_player(token_data: Annotated[dict, Depends(get_current_player)]):
-    player_id = token_data.get("sub")
-    lobby_id = token_data.get("lobby_id")
+def get_player(token_data: Annotated[dict, Depends(get_current_user)]):
+    user_id = token_data.get("user_id")
+    lobby_id = token_data.get("lobby")
 
-    if not player_id:
-        raise HTTPException(status_code=404, detail="Player not found")
-    if lobby_id not in lobbies:
-        raise HTTPException(status_code=404, detail="Lobby does not exist anymore")
+    if lobby_id and lobbies.get(lobby_id) and user_id in lobbies[lobby_id]["entries"]:
+        lobby = lobbies[lobby_id]
 
-    lobby = lobbies[lobby_id]
+        return {
+            "user_id": user_id,
+            "username": users[user_id]["username"],
+            "lobby": {
+                "name": lobby["name"],
+                "lobby_id": lobby["id"],
+                "status": lobby["status"],
+                "players": lobby["entries"],
+                "game_active": lobby["game_instance"] is not None,
+            },
+        }
+    else:
+        users[user_id]["lobby"] = None
 
-    if player_id not in lobby["entries"]:
-        raise HTTPException(
-            status_code=404, detail="Player is not in this lobby anymore"
-        )
-    return {
-        "player_id": player_id,
-        "lobby": {
-            "name": lobby["name"],
-            "lobby_id": lobby["id"],
-            "status": lobby["status"],
-            "players": lobby["entries"],
-            "game_active": lobby["game_instance"] is not None,
-        },
-    }
+        return {
+            "user_id": user_id,
+            "username": users[user_id]["username"],
+            "lobby": None,
+        }
 
 
 @app.post("/lobbies", status_code=status.HTTP_201_CREATED)
@@ -167,25 +176,28 @@ def create_lobby(entry: LobbyEntry):
 
 
 @app.post("/lobbies/{lobby_id}/players", status_code=status.HTTP_201_CREATED)
-def join_lobby(entry: PlayerJoin, lobby_id: str):
-    player_id = str(uuid.uuid4())
+def join_lobby(lobby_id: str, current_user: Annotated[dict, Depends(get_current_user)]):
+    user_id = current_user["user_id"]
 
     if lobby_id not in lobbies:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Lobby not found",
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lobby not found"
         )
+
+    if current_user["lobby"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="User already is in a lobby"
+        )
+
     final = {
         "joined_at": datetime.datetime.now(datetime.UTC),
-        "name": entry.name,
-        "id": player_id,
+        "user_id": user_id,
+        "name": current_user["username"],
     }
-    lobbies[lobby_id]["entries"][player_id] = final
-    return {
-        **final,
-        "access_token": create_player_token(player_id, lobby_id),
-        "token_type": "bearer",
-    }
+    lobbies[lobby_id]["entries"][user_id] = final
+    users[user_id]["lobby"] = lobby_id
+
+    return final
 
 
 @app.get("/lobbies/{lobby_id}")
@@ -195,14 +207,48 @@ def get_lobby(lobby_id: str):
     raise HTTPException(status_code=404, detail="Lobby not found")
 
 
+@app.post("/users", status_code=201)
+def add_user(username: str):
+    username = username.lower()
+    if any(u["username"] == username for u in users.values()):
+        raise HTTPException(status_code=409, detail="Username already exists")
+
+    user_id = str(uuid.uuid4())
+
+    payload = {
+        "sub": user_id,
+        "username": username,
+        "iat": datetime.datetime.now(datetime.UTC),
+        "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=4),
+    }
+    token_data = jwt.encode(payload, key=KEY, algorithm="HS256")
+    users[user_id] = {
+        "username": username,
+        "user_id": user_id,
+        "created_at": datetime.datetime.now(datetime.UTC),
+        "lobby": None,
+    }
+
+    return {**users[user_id], "access_token": token_data, "token_type": "Bearer"}
+
+
 @app.post("/lobbies/{lobby_id}/start")
 async def start_game(
     lobby_id: str,
     req: GameStart,
-    token_data: Annotated[dict, Depends(get_current_player)],
+    current_player: Annotated[dict, Depends(get_current_user)],
 ):
     if lobby_id not in lobbies:
         raise HTTPException(status_code=404, detail="Lobby not found")
+
+    if current_player["lobby"] != lobby_id:
+        raise HTTPException(status_code=403, detail="User is not in this lobby")
+
+    if current_player["user_id"] not in lobbies[lobby_id]["entries"]:
+        raise HTTPException(status_code=403, detail="User is not in this lobby")
+
+    if req.game not in GAME_REGISTRY:
+        raise HTTPException(status_code=404, detail="Game does not exist")
 
     lobby = lobbies[lobby_id]
     player_ids = list(lobby["entries"].keys())
@@ -221,36 +267,43 @@ async def start_game(
 
 
 @app.delete("/lobbies/{lobby_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_lobby(lobby_id: str):
-    if lobby_id not in lobbies:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Lobby not found",
-        )
-    lobbies.pop(lobby_id)
-
-
-@app.delete(
-    "/lobbies/{lobby_id}/players/{player_id}", status_code=status.HTTP_204_NO_CONTENT
-)
-def remove_entry(
-    lobby_id: str,
-    player_id: str,
-    token_data: Annotated[dict, Depends(get_current_player)],
+def delete_lobby(
+    lobby_id: str, current_user: Annotated[dict, Depends(get_current_user)]
 ):
     if lobby_id not in lobbies:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Lobby not found",
         )
-    if player_id not in lobbies[lobby_id]["entries"]:
+    if current_user["user_id"] not in lobbies[lobby_id]["entries"]:
+        raise HTTPException(status_code=403, detail="Not user in this lobby")
+
+    for user_id in lobbies[lobby_id]["entries"]:
+        users[user_id]["lobby"] = None
+
+    lobbies.pop(lobby_id)
+
+
+@app.delete("/lobbies/{lobby_id}/users/me", status_code=status.HTTP_204_NO_CONTENT)
+def leave_lobby(
+    lobby_id: str,
+    token_data: Annotated[dict, Depends(get_current_user)],
+):
+    user_id = token_data["user_id"]
+    if lobby_id not in lobbies:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Player not found",
+            detail="Lobby not found",
         )
-    if token_data["sub"] != player_id or token_data["lobby_id"] != lobby_id:
+    if user_id not in lobbies[lobby_id]["entries"]:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+    if token_data["lobby"] != lobby_id:
         raise HTTPException(status_code=403, detail="Not allowed")
-    lobbies[lobby_id]["entries"].pop(player_id)
+    lobbies[lobby_id]["entries"].pop(user_id)
+    users[user_id]["lobby"] = None
 
 
 @app.websocket("/ws/{lobby_id}")
@@ -258,26 +311,29 @@ async def websocket_endpoint(
     websocket: WebSocket, lobby_id: str, token: Annotated[str, Query()]
 ):
     try:
-        payload = jwt.decode(token, KEY, algorithms=["HS256"])
-        player_id = payload["sub"]
-        if payload.get("lobby_id") != lobby_id:
-            raise jwt.InvalidTokenError()
-    except jwt.InvalidTokenError:
+        token_data = get_from_token(token)
+    except HTTPException:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    if lobby_id not in lobbies or player_id not in lobbies[lobby_id]["entries"]:
+    user_id = token_data["user_id"]
+
+    if (
+        lobby_id not in lobbies
+        or user_id not in lobbies[lobby_id]["entries"]
+        or token_data["lobby"] != lobby_id
+    ):
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    await manager.connect(websocket, lobby_id, player_id)
-    player_name = lobbies[lobby_id]["entries"][player_id]["name"]
+    await manager.connect(websocket, lobby_id, user_id)
+    player_name = lobbies[lobby_id]["entries"][user_id]["name"]
 
     await manager.broadcast_to_lobby(
         lobby_id,
         {
             "event": "player_connected",
-            "player_id": player_id,
+            "user_id": user_id,
             "name": player_name,
         },
     )
@@ -285,6 +341,15 @@ async def websocket_endpoint(
     try:
         while True:
             raw_data = await websocket.receive_json()
+
+            if (
+                lobby_id not in lobbies
+                or user_id not in lobbies[lobby_id]["entries"]
+                or token_data["lobby"] != lobby_id
+            ):
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                return
+
             data = message_adapter.validate_python(raw_data)
 
             if isinstance(data, ChatPayload):
@@ -292,7 +357,7 @@ async def websocket_endpoint(
                     lobby_id,
                     {
                         "event": "chat_message",
-                        "player_id": player_id,
+                        "user_id": user_id,
                         "name": player_name,
                         "message": data.message,
                     },
@@ -303,27 +368,20 @@ async def websocket_endpoint(
             if not game_instance:
                 continue
 
-            events = game_instance.handle_action(player_id, data.model_dump())
+            events = game_instance.handle_action(user_id, data.model_dump())
             await manager.dispatch_events(lobby_id, events)
 
     except WebSocketDisconnect:
-        manager.disconnect(lobby_id, player_id)
-        lobbies[lobby_id]["entries"].pop(player_id, None)
+        pass
+
+    finally:
+        manager.disconnect(lobby_id, user_id)
 
         await manager.broadcast_to_lobby(
             lobby_id,
             {
                 "event": "player_disconnected",
-                "player_id": player_id,
+                "user_id": user_id,
                 "name": player_name,
             },
         )
-
-
-def create_player_token(player_id: str, lobby_id: str):
-    payload = {
-        "sub": player_id,
-        "lobby_id": lobby_id,
-        "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=4),
-    }
-    return jwt.encode(payload, key=KEY, algorithm="HS256")
