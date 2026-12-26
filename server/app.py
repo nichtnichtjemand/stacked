@@ -365,7 +365,7 @@ async def websocket_endpoint(
                 await websocket.send_json(
                     {"event": "error", "detail": "Invalid payload"}
                 )
-                return
+                continue
 
             if isinstance(data, ChatPayload):
                 await manager.broadcast_to_lobby(
