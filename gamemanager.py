@@ -22,9 +22,8 @@ def choose_lobby():
     print(f"Available lobbies: {names}")
 
     if input("Do you want to create a new one? (y/n) ").lower() == "y":
-        lobby_id = client.create_lobby(name=input("What should it be named? "))
-        client.join_lobby(lobby_id=lobby_id)
-        return lobby_id
+        client.create_lobby(input("Name: "))
+        return
 
     while True:
         choice = input("Which one do you want to join? ")
@@ -47,7 +46,7 @@ def choose_lobby():
 async def play():
     if client.is_host:
         print("You are the host! Waiting for another player...")
-        print("Type 'start rps' when you're ready.")
+        print("Type '/start rps' when you're ready.")
     else:
         print("Waiting for the host to start the game...")
 
@@ -68,6 +67,9 @@ async def handle_user_input(stop_event: asyncio.Event):
     while not stop_event.is_set():
         user_input = await asyncio.to_thread(input)
         cmd = user_input.strip().lower()
+
+        if not cmd:
+            continue
 
         if cmd.startswith("/start ") and client.is_host:
             game = cmd.split(" ", 1)[1]
@@ -108,6 +110,12 @@ async def listen_to_server(stop_event: asyncio.Event):
                 print(f"\n{data['text']}")
             case "chat_message":
                 print(f"{data['message']}")
+            case "host_changed":
+                client.is_host = client.user_id == data["host_id"]
+                if client.user_id == data["host_id"]:
+                    print("You are the host now!")
+                else:
+                    print(f"The new host is {data['host_id']}")
 
             case "round_ended":
                 score = f"{data['f_scores'][0]} | {data['f_scores'][1]}"

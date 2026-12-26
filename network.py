@@ -28,10 +28,19 @@ class GameClient:
         return res.json()["lobbies"]
 
     def create_lobby(self, name: str) -> str:
-        res = httpx.post(f"{API_URL}/lobbies", json={"name": name})
+        res = httpx.post(
+            f"{API_URL}/lobbies",
+            json={"name": name},
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
         res.raise_for_status()
         self.is_host = True
-        return res.json()["id"]
+
+        self.lobby_id = res.json()["id"]
+        assert self.lobby_id
+        self._start_ws_thread()
+
+        return self.lobby_id
 
     def register_user(self, username):
         response = httpx.post(f"{API_URL}/users", json={"username": username})
@@ -49,6 +58,7 @@ class GameClient:
         )
         res.raise_for_status()
         self.lobby_id = lobby_id
+        self.is_host = False
 
         self._start_ws_thread()
 
