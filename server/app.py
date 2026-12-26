@@ -75,6 +75,10 @@ class LobbyEntry(BaseModel):
     name: str
 
 
+class CreatePlayer(BaseModel):
+    username: str
+
+
 class GameStart(BaseModel):
     game: str
 
@@ -208,8 +212,8 @@ def get_lobby(lobby_id: str):
 
 
 @app.post("/users", status_code=201)
-def add_user(username: str):
-    username = username.lower()
+def add_user(player: CreatePlayer):
+    username = player.username.lower()
     if any(u["username"] == username for u in users.values()):
         raise HTTPException(status_code=409, detail="Username already exists")
 
