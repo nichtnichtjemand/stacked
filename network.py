@@ -21,6 +21,7 @@ class GameClient:
         self.is_host = False
         self.token = None
         self.created_at = None
+        self._ws = None
 
     def list_lobbies(self) -> dict:
         res = httpx.get(f"{API_URL}/lobbies")
@@ -70,14 +71,36 @@ class GameClient:
         self._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self._loop)
         self._outgoing_queue = asyncio.Queue()
-        self._loop.run_until_complete(self._ws_handler())
+
+        try:
+            self._loop.run_until_complete(self._ws_handler())
+        finally:
+            self._loop.close()
+            self._loop = None
+            self._outgoing_queue = None
 
     async def _ws_handler(self):
         uri = f"{WS_URL}/ws/{self.lobby_id}?token={self.token}"
+
         async with websockets.connect(uri) as ws:
+            self._ws = ws
+
             receive_task = asyncio.create_task(self._receive_loop(ws))
             send_task = asyncio.create_task(self._send_loop(ws))
-            await asyncio.gather(receive_task, send_task)
+
+            tasks = [receive_task, send_task]
+
+            try:
+                await asyncio.wait(
+                    tasks,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                for task in tasks:
+                    task.cancel()
+
+                await asyncio.gather(*tasks, return_exceptions=True)
+                self._ws = None
 
     async def _receive_loop(self, ws):
         async for raw_msg in ws:
@@ -95,10 +118,29 @@ class GameClient:
             self._loop.call_soon_threadsafe(self._outgoing_queue.put_nowait, payload)
 
     def start_game(self, name):
-        res = httpx.post(
+        response = httpx.post(
             f"{API_URL}/lobbies/{self.lobby_id}/start",
             json={"game": name},
             headers={"Authorization": f"Bearer {self.token}"},
         )
-        res.raise_for_status()
-        return res.json()["game"]
+        response.raise_for_status()
+        return response.json()["game"]
+
+    def leave_lobby(self):
+        response = httpx.delete(
+            f"{API_URL}/lobbies/{self.lobby_id}/users/me",
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
+        response.raise_for_status()
+        self.disconnect()
+
+        self.lobby_id = None
+        self.is_host = False
+
+    def disconnect(self):
+        if self._loop and self._ws:
+            future = asyncio.run_coroutine_threadsafe(
+                self._ws.close(),
+                self._loop,
+            )
+            future.result(timeout=5)
