@@ -1,6 +1,7 @@
 import datetime
 import os
 import uuid
+from json import JSONDecodeError
 from typing import Annotated, Literal
 
 import jwt
@@ -16,7 +17,7 @@ from fastapi import (
 )
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from games.rps import Game as RpsGame
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 app = FastAPI(title="Stacked API")
 
@@ -344,7 +345,11 @@ async def websocket_endpoint(
 
     try:
         while True:
-            raw_data = await websocket.receive_json()
+            try:
+                raw_data = await websocket.receive_json()
+            except JSONDecodeError:
+                await websocket.send_json({"event": "error", "detail": "Invalid JSON"})
+                continue
 
             if (
                 lobby_id not in lobbies
@@ -354,7 +359,13 @@ async def websocket_endpoint(
                 await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
                 return
 
-            data = message_adapter.validate_python(raw_data)
+            try:
+                data = message_adapter.validate_python(raw_data)
+            except ValidationError:
+                await websocket.send_json(
+                    {"event": "error", "detail": "Invalid payload"}
+                )
+                return
 
             if isinstance(data, ChatPayload):
                 await manager.broadcast_to_lobby(
