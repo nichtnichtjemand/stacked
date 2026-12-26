@@ -54,10 +54,18 @@ class ConnectionManager:
                         await ws.send_json(msg)
 
     async def connect(self, websocket: WebSocket, lobby_id: str, player_id: str):
+        if self.active_connections.get(lobby_id) and self.active_connections[
+            lobby_id
+        ].get(player_id):
+            await websocket.close(code=1008)
+            return False
+
         await websocket.accept()
         if lobby_id not in self.active_connections:
             self.active_connections[lobby_id] = {}
         self.active_connections[lobby_id][player_id] = websocket
+
+        return True
 
     def disconnect(self, lobby_id: str, player_id: str):
         if lobby_id in self.active_connections:
@@ -312,6 +320,10 @@ async def leave_lobby(
     lobby_id: str,
     current_user: Annotated[dict, Depends(get_current_user)],
 ):
+    await _leave_lobby(lobby_id, current_user)
+
+
+async def _leave_lobby(lobby_id, current_user):
     user_id = current_user["user_id"]
     if lobby_id not in lobbies:
         raise HTTPException(
@@ -361,7 +373,8 @@ async def websocket_endpoint(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    await manager.connect(websocket, lobby_id, user_id)
+    if not await manager.connect(websocket, lobby_id, user_id):
+        return
     player_name = lobbies[lobby_id]["entries"][user_id]["name"]
 
     await manager.broadcast_to_lobby(
@@ -421,6 +434,12 @@ async def websocket_endpoint(
 
     finally:
         manager.disconnect(lobby_id, user_id)
+        if (
+            lobby_id in lobbies
+            and user_id in lobbies[lobby_id]["entries"]
+            and token_data["lobby"] == lobby_id
+        ):
+            await _leave_lobby(lobby_id, token_data)
 
         await manager.broadcast_to_lobby(
             lobby_id,
