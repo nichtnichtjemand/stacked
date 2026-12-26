@@ -137,9 +137,9 @@ def list_lobbies():
 
 
 @app.get("/me")
-def get_player(token_data: Annotated[dict, Depends(get_current_user)]):
-    user_id = token_data.get("user_id")
-    lobby_id = token_data.get("lobby")
+def get_player(current_player: Annotated[dict, Depends(get_current_user)]):
+    user_id = current_player.get("user_id")
+    lobby_id = current_player.get("lobby")
 
     if lobby_id and lobbies.get(lobby_id) and user_id in lobbies[lobby_id]["entries"]:
         lobby = lobbies[lobby_id]
@@ -153,6 +153,7 @@ def get_player(token_data: Annotated[dict, Depends(get_current_user)]):
                 "status": lobby["status"],
                 "players": lobby["entries"],
                 "game_active": lobby["game_instance"] is not None,
+                "host_id": lobby["host_id"],
             },
         }
     else:
@@ -166,7 +167,11 @@ def get_player(token_data: Annotated[dict, Depends(get_current_user)]):
 
 
 @app.post("/lobbies", status_code=status.HTTP_201_CREATED)
-def create_lobby(entry: LobbyEntry):
+def create_lobby(
+    entry: LobbyEntry, current_player: Annotated[dict, Depends(get_current_user)]
+):
+    if current_player.get("lobby"):
+        raise HTTPException(status_code=409, detail="User is already in a lobby")
     lobby_id = str(uuid.uuid4())
     final = {
         "created_at": datetime.datetime.now(datetime.UTC),
@@ -175,13 +180,20 @@ def create_lobby(entry: LobbyEntry):
         "id": lobby_id,
         "game_instance": None,
         "status": "waiting",
+        "host_id": current_player["user_id"],
     }
     lobbies[lobby_id] = final
+    _join_lobby(lobby_id, current_player)
+
     return lobbies[lobby_id]
 
 
 @app.post("/lobbies/{lobby_id}/players", status_code=status.HTTP_201_CREATED)
 def join_lobby(lobby_id: str, current_user: Annotated[dict, Depends(get_current_user)]):
+    return _join_lobby(lobby_id, current_user)
+
+
+def _join_lobby(lobby_id: str, current_user):
     user_id = current_user["user_id"]
 
     if lobby_id not in lobbies:
@@ -252,6 +264,9 @@ async def start_game(
     if current_player["user_id"] not in lobbies[lobby_id]["entries"]:
         raise HTTPException(status_code=403, detail="User is not in this lobby")
 
+    if current_player["user_id"] != lobbies[lobby_id]["host_id"]:
+        raise HTTPException(status_code=403, detail="User is not host of this lobby")
+
     if req.game not in GAME_REGISTRY:
         raise HTTPException(status_code=404, detail="Game does not exist")
 
@@ -283,6 +298,9 @@ def delete_lobby(
     if current_user["user_id"] not in lobbies[lobby_id]["entries"]:
         raise HTTPException(status_code=403, detail="Not user in this lobby")
 
+    if current_user["user_id"] != lobbies[lobby_id]["host_id"]:
+        raise HTTPException(status_code=403, detail="User is not host of this lobby")
+
     for user_id in lobbies[lobby_id]["entries"]:
         users[user_id]["lobby"] = None
 
@@ -290,11 +308,11 @@ def delete_lobby(
 
 
 @app.delete("/lobbies/{lobby_id}/users/me", status_code=status.HTTP_204_NO_CONTENT)
-def leave_lobby(
+async def leave_lobby(
     lobby_id: str,
-    token_data: Annotated[dict, Depends(get_current_user)],
+    current_user: Annotated[dict, Depends(get_current_user)],
 ):
-    user_id = token_data["user_id"]
+    user_id = current_user["user_id"]
     if lobby_id not in lobbies:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -305,10 +323,22 @@ def leave_lobby(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
-    if token_data["lobby"] != lobby_id:
+    if current_user["lobby"] != lobby_id:
         raise HTTPException(status_code=403, detail="Not allowed")
+
     lobbies[lobby_id]["entries"].pop(user_id)
+    lobby = lobbies[lobby_id]
     users[user_id]["lobby"] = None
+
+    if not lobby["entries"]:
+        lobbies.pop(lobby_id)
+
+    elif user_id == lobby["host_id"]:
+        lobby["host_id"] = next(iter(lobby["entries"]))
+
+        await manager.broadcast_to_lobby(
+            lobby_id, {"event": "host_changed", "host_id": lobby["host_id"]}
+        )
 
 
 @app.websocket("/ws/{lobby_id}")
