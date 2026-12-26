@@ -13,12 +13,14 @@ WS_URL = "wss://stacked.nichtnichtjemand.hackclub.app"
 class GameClient:
     def __init__(self):
         self.lobby_id: str | None = None
-        self.player_id: str | None = None
+        self.user_id: str | None = None
+        self.username = None
         self.incoming_messages = queue.Queue()
         self._outgoing_queue = None
         self._loop = None
         self.is_host = False
         self.token = None
+        self.created_at = None
 
     def list_lobbies(self) -> dict:
         res = httpx.get(f"{API_URL}/lobbies")
@@ -31,19 +33,24 @@ class GameClient:
         self.is_host = True
         return res.json()["id"]
 
-    def join_lobby(self, lobby_id: str, player_name: str):
+    def register_user(self, username):
+        response = httpx.post(f"{API_URL}/users", json={"username": username})
+        response.raise_for_status()
+        content = response.json()
+        self.username = content["username"]
+        self.created_at = content["created_at"]
+        self.user_id = content["user_id"]
+        self.token = content["access_token"]
+
+    def join_lobby(self, lobby_id: str):
         res = httpx.post(
             f"{API_URL}/lobbies/{lobby_id}/players",
-            json={"name": player_name},
+            headers={"Authorization": f"Bearer {self.token}"},
         )
         res.raise_for_status()
         self.lobby_id = lobby_id
-        self.player_id = res.json()["id"]
-        self.token = res.json()["access_token"]
 
         self._start_ws_thread()
-
-        return self.player_id
 
     def _start_ws_thread(self):
         thread = threading.Thread(target=self._run_async_loop, daemon=True)

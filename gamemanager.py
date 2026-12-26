@@ -13,6 +13,7 @@ async def main():
 
 def choose_lobby():
     player_name = input("Your username: ")
+    client.register_user(player_name)
     lobbies = client.list_lobbies()
 
     names = []
@@ -22,7 +23,7 @@ def choose_lobby():
 
     if input("Do you want to create a new one? (y/n) ").lower() == "y":
         lobby_id = client.create_lobby(name=input("What should it be named? "))
-        client.join_lobby(lobby_id=lobby_id, player_name=player_name)
+        client.join_lobby(lobby_id=lobby_id)
         return lobby_id
 
     while True:
@@ -40,7 +41,7 @@ def choose_lobby():
 
     assert lobby_id
 
-    client.join_lobby(lobby_id=lobby_id, player_name=player_name)
+    client.join_lobby(lobby_id=lobby_id)
 
 
 async def play():
