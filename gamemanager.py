@@ -46,7 +46,7 @@ def choose_lobby():
 async def play():
     if client.is_host:
         print("You are the host! Waiting for another player...")
-        print("Type '/start rps' when you're ready.")
+        print("Type '/start game_name' when you're ready (rps, ttt).")
     else:
         print("Waiting for the host to start the game...")
 
