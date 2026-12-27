@@ -17,6 +17,7 @@ from fastapi import (
 )
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from games.rps import Game as RpsGame
+from games.ttt import Game as TttGame
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 app = FastAPI(title="Stacked API")
@@ -24,7 +25,7 @@ app = FastAPI(title="Stacked API")
 lobbies = {}
 users = {}
 
-GAME_REGISTRY = {"rps": RpsGame}
+GAME_REGISTRY = {"rps": RpsGame, "ttt": TttGame}
 
 load_dotenv()
 
@@ -93,7 +94,7 @@ class GameStart(BaseModel):
 
 
 class GamePayload(BaseModel):
-    game: Literal["rps"]
+    game: Literal["rps", "ttt"]
     type: Literal["game"] = "game"
     choice: str
 
@@ -133,7 +134,7 @@ def get_current_user(
 def read_root():
     return {
         "name": "Stacked API",
-        "version": "0.0.1",
+        "version": "0.0.2",
         "status": "online",
         "docs_url": "/docs",
     }
