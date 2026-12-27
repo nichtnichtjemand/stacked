@@ -78,9 +78,10 @@ async def handle_user_input(stop_event: asyncio.Event):
             except Exception as e:  # noqa: BLE001
                 print(f"Error while starting the game: {e}")
 
-        elif cmd in ("rock", "paper", "scissors"):
+        elif client.current_game == "rps" and cmd in ("rock", "paper", "scissors"):
             client.send({"game": "rps", "choice": cmd, "type": "game"})
-        elif cmd in map(str, range(1, 10)):
+
+        elif client.current_game == "ttt" and cmd in map(str, range(1, 10)):
             client.send({"game": "ttt", "choice": cmd, "type": "game"})
 
         elif cmd == "quit":
@@ -110,6 +111,7 @@ async def listen_to_server(stop_event: asyncio.Event):
                 print("\nGame started!")
             case "game_end":
                 print("Game ended!")
+                client.current_game = None
             case "message":
                 print(f"\n{data['text']}")
             case "chat_message":
@@ -124,7 +126,8 @@ async def listen_to_server(stop_event: asyncio.Event):
             case "round_ended":
                 score = f"{data['f_scores'][0]} | {data['f_scores'][1]}"
                 print(f"\nCurrent score: {score}")
-                print("Next round!")
+                client.current_game = None
+
             case "error":
                 print(f"\nError: {data.get('detail')}")
 

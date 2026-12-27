@@ -21,6 +21,7 @@ class GameClient:
         self.is_host = False
         self.token = None
         self.created_at = None
+        self.current_game = None
         self._ws = None
 
     def list_lobbies(self) -> dict:
@@ -124,7 +125,8 @@ class GameClient:
             headers={"Authorization": f"Bearer {self.token}"},
         )
         response.raise_for_status()
-        return response.json()["game"]
+
+        self.current_game = response.json()["game"]
 
     def leave_lobby(self):
         response = httpx.delete(
@@ -136,6 +138,7 @@ class GameClient:
 
         self.lobby_id = None
         self.is_host = False
+        self.current_game = None
 
     def disconnect(self):
         if self._loop and self._ws:
