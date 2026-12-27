@@ -14,16 +14,32 @@ class Game(BaseGame):
 
         return [
             {
+                "event": "game_start",
+                "recipient": "all",
+                "scores": [0, 0],
+                "game": "ttt",
+            },
+            {
                 "event": "message",
                 "recipient": "all",
                 "game": "ttt",
                 "text": "Tic tac toe starts!\nWrite your move with a number between 1 and 9:\n1 | 2 | 3\n4 | 5 | 6\n7 | 8 | 9\n\nplayer_1, it's your turn!",
-            }
+            },
         ]
 
     def handle_action(
         self, player_id: str, payload: dict[str, Any]
     ) -> list[dict[str, Any]]:
+
+        if not payload.get("field") or payload["field"] < 1 or payload["field"] > 9:
+            return [
+                {
+                    "event": "error",
+                    "recipient": player_id,
+                    "detail": "invalid_field_number",
+                }
+            ]
+
         if player_id != self.player_ids[self.current_player]:
             return [
                 {"event": "error", "recipient": player_id, "detail": "not_your_turn"}
@@ -33,9 +49,54 @@ class Game(BaseGame):
             return [
                 {"event": "error", "recipient": player_id, "detail": "already_taken"}
             ]
-        self.board[payload["field"] - 1] = player_id
 
-        return []
+        self.board[payload["field"] - 1] = player_id
+        self.current_player = 1 if not self.current_player else 0
+
+        state = self._check_for_win()
+
+        if state == "draw":
+            return [
+                {
+                    "event": "message",
+                    "recipient": "all",
+                    "game": "ttt",
+                    "text": "The board is full. It's a draw!",
+                },
+                {
+                    "event": "round_ended",
+                    "recipient": "all",
+                    "game": "ttt",
+                    "scores": [0, 0],
+                },
+            ]
+        if not state:
+            return [
+                {
+                    "event": "message",
+                    "recipient": self.player_ids[self.current_player],
+                    "game": "ttt",
+                    "text": f"player_1 chose field {payload['field']}"
+                    if self.current_player
+                    else f"player_2 chose field {payload['field']}",
+                }
+            ]
+        return [
+            {
+                "event": "message",
+                "recipient": "all",
+                "game": "ttt",
+                "text": f"player_1 won with choosing {payload['field']}!"
+                if self.current_player
+                else f"player_2 won with choosing {payload['field']}!",
+            },
+            {
+                "event": "round_ended",
+                "recipient": "all",
+                "game": "ttt",
+                "scores": [1, 0] if self.current_player else [0, 1],
+            },
+        ]
 
     def _check_for_win(self) -> None | str:
 
@@ -64,3 +125,19 @@ class Game(BaseGame):
 
         if None not in self.board:
             return "draw"
+
+    def on_player_disconnect(self, player_id: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "event": "message",
+                "recipient": "all",
+                "game": "ttt",
+                "text": f"{{playerid_{player_id}}} left the game, so they lose!",
+            },
+            {
+                "event": "round_ended",
+                "recipient": "all",
+                "game": "ttt",
+                "scores": [1, 0] if self.player_ids[1] == player_id else [0, 1],
+            },
+        ]
