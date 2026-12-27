@@ -339,6 +339,12 @@ async def _leave_lobby(lobby_id, current_user):
     if current_user["lobby"] != lobby_id:
         raise HTTPException(status_code=403, detail="Not allowed")
 
+    lobby = lobbies[lobby_id]
+    if lobby.get("game_instance"):
+        events = lobby["game_instance"].on_player_disconnect(user_id)
+        await manager.dispatch_events(lobby_id, events)
+        lobby["game_instance"] = None
+
     lobbies[lobby_id]["entries"].pop(user_id)
     lobby = lobbies[lobby_id]
     users[user_id]["lobby"] = None
@@ -430,17 +436,25 @@ async def websocket_endpoint(
             events = game_instance.handle_action(user_id, data.model_dump())
             await manager.dispatch_events(lobby_id, events)
 
+            if any(e.get("event") == "round_ended" for e in events):
+                lobbies[lobby_id]["game_instance"] = None
+
     except WebSocketDisconnect:
         pass
 
     finally:
         manager.disconnect(lobby_id, user_id)
-        if (
-            lobby_id in lobbies
-            and user_id in lobbies[lobby_id]["entries"]
-            and token_data["lobby"] == lobby_id
-        ):
-            await _leave_lobby(lobby_id, token_data)
+
+        if lobby_id in lobbies and user_id in lobbies[lobby_id]["entries"]:
+            game_instance = lobbies[lobby_id].get("game_instance")
+            if game_instance:
+                events = game_instance.on_player_disconnect(user_id)
+                await manager.dispatch_events(lobby_id, events)
+
+                lobbies[lobby_id]["game_instance"] = None
+
+            if token_data["lobby"] == lobby_id:
+                await _leave_lobby(lobby_id, token_data)
 
         await manager.broadcast_to_lobby(
             lobby_id,
