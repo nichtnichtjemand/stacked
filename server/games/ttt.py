@@ -1,6 +1,6 @@
 from typing import Any
 
-from base import BaseGame
+from games.base import BaseGame
 
 
 class Game(BaseGame):
