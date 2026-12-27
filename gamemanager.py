@@ -77,6 +77,9 @@ async def handle_user_input(stop_event: asyncio.Event):
             except Exception as e:  # noqa: BLE001
                 print(f"Error while starting the game: {e}")
 
+        elif cmd.startswith("/"):
+            print(f"Unknown command: {cmd}, type '/help' for a list of commands")
+
         elif client.current_game == "rps" and cmd in ("rock", "paper", "scissors"):
             client.send({"game": "rps", "choice": cmd, "type": "game"})
 
@@ -85,7 +88,6 @@ async def handle_user_input(stop_event: asyncio.Event):
 
         elif cmd == "quit":
             await asyncio.to_thread(client.leave_lobby)
-
             break
 
         else:
