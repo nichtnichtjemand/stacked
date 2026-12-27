@@ -67,7 +67,6 @@ async def handle_user_input(stop_event: asyncio.Event):
     while not stop_event.is_set():
         user_input = await asyncio.to_thread(input)
         cmd = user_input.strip().lower()
-
         if not cmd:
             continue
 
@@ -90,7 +89,7 @@ async def handle_user_input(stop_event: asyncio.Event):
             break
 
         else:
-            client.send({"type": "chat", "message": cmd})
+            client.send({"type": "chat", "message": user_input.strip()})
 
 
 async def listen_to_server(stop_event: asyncio.Event):
@@ -104,18 +103,19 @@ async def listen_to_server(stop_event: asyncio.Event):
 
         match event:
             case "player_connected":
-                print(f"\n[+] {data['name']} entered the lobby!")
+                print(f"[+] {data['name']} entered the lobby!")
             case "player_disconnected":
-                print(f"\n[-] {data['name']} left the lobby.")
+                print(f"[-] {data['name']} left the lobby.")
             case "game_start":
                 print("\nGame started!")
             case "game_end":
                 print("Game ended!")
                 client.current_game = None
             case "message":
-                print(f"\n{data['text']}")
+                print(f"{data['text']}")
             case "chat_message":
-                print(f"{data['message']}")
+                if data["user_id"] != client.user_id:
+                    print(f"{data['name']}: {data['message']}")
             case "host_changed":
                 client.is_host = client.user_id == data["host_id"]
                 if client.user_id == data["host_id"]:
