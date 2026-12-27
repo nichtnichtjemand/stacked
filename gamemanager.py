@@ -80,6 +80,8 @@ async def handle_user_input(stop_event: asyncio.Event):
 
         elif cmd in ("rock", "paper", "scissors"):
             client.send({"game": "rps", "choice": cmd, "type": "game"})
+        elif cmd in map(str, range(1, 10)):
+            client.send({"game": "ttt", "choice": cmd, "type": "game"})
 
         elif cmd == "quit":
             await asyncio.to_thread(client.leave_lobby)

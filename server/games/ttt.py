@@ -16,7 +16,8 @@ class Game(BaseGame):
             {
                 "event": "game_start",
                 "recipient": "all",
-                "scores": [0, 0],
+                "f_scores": [0, 0],
+                "scores": {self.player_ids[0]: 0, self.player_ids[1]: 0},
                 "game": "ttt",
             },
             {
@@ -71,7 +72,8 @@ class Game(BaseGame):
                     "event": "round_ended",
                     "recipient": "all",
                     "game": "ttt",
-                    "scores": [0, 0],
+                    "f_scores": [0, 0],
+                    "scores": {self.player_ids[0]: 0, self.player_ids[1]: 0},
                 },
             ]
         if not state:
@@ -98,7 +100,10 @@ class Game(BaseGame):
                 "event": "round_ended",
                 "recipient": "all",
                 "game": "ttt",
-                "scores": [1, 0] if self.current_player else [0, 1],
+                "scores": {self.player_ids[0]: 1, self.player_ids[1]: 0}
+                if self.current_player
+                else {self.player_ids[0]: 0, self.player_ids[1]: 1},
+                "f_scores": [1, 0] if self.current_player else [0, 1],
             },
         ]
 
@@ -142,6 +147,7 @@ class Game(BaseGame):
                 "event": "round_ended",
                 "recipient": "all",
                 "game": "ttt",
-                "scores": [1, 0] if self.player_ids[1] == player_id else [0, 1],
+                "scores": {pid: int(pid != player_id) for pid in self.player_ids},
+                "f_scores": [1, 0] if self.player_ids[1] == player_id else [0, 1],
             },
         ]
